@@ -1,0 +1,60 @@
+name: Build LinkGo Release APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Extract project ZIP
+        run: |
+          for f in *.zip; do
+            unzip -o "$f" -x ".github/*"
+          done
+
+      - name: Fix dependencies and compatibility
+        run: |
+          sed -i 's/startapp_sdk: \^0\.5\.0/startapp_sdk: ^1.0.1/g' pubspec.yaml
+          sed -i 's/allPlaylists\.where((p) => p\.id == _playlist\.id)\.firstOrNull/allPlaylists.where((p) => p.id == _playlist.id).cast<PlaylistModel?>().firstWhere((_) => true, orElse: () => null)/g' lib/screens/playlist_detail_screen.dart
+          sed -i 's/_links\.where((l) => !l\.isCompleted)\.firstOrNull/_links.where((l) => !l.isCompleted).cast<LinkItemModel?>().firstWhere((_) => true, orElse: () => null)/g' lib/screens/playlist_detail_screen.dart
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android project scaffolding
+        run: flutter create . --platforms=android --org com.linkgo --project-name linkgo
+
+      - name: Configure LinkGo Android Manifest, Icons & Start.io Ads
+        run: python3 scripts/configure_android.py
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Prepare Release APK artifact
+        run: cp build/app/outputs/flutter-apk/app-release.apk LinkGo-v1.0.0-release.apk
+
+      - name: Upload LinkGo Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinkGo-Release-APK
+          path: LinkGo-v1.0.0-release.apk
+          retention-days: 30
